@@ -1,0 +1,43 @@
+name: Verify regression
+on:
+  push:
+    branches: [verify-check-all-duration-digits]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: cachix/install-nix-action@96951a368ba55167b55f1c916f7d416bac6505fe
+        with:
+          nix_path: nixpkgs=channel:nixos-25.11
+      - name: Compile and run DurationSpec
+        run: |
+          cat > /tmp/ghc.nix <<'NIX'
+          let pkgs = import <nixpkgs> {}; in
+          pkgs.haskellPackages.ghcWithPackages (p: with p; [ aeson proto-lens proto-lens-protobuf-types lens-family hedgehog hspec hspec-hedgehog ])
+          NIX
+          ghcenv=$(nix-build /tmp/ghc.nix --no-out-link)
+          echo 'import Test.Hspec' > /tmp/Spec.hs
+          echo 'import qualified DurationSpec' >> /tmp/Spec.hs
+          echo 'main = hspec DurationSpec.spec' >> /tmp/Spec.hs
+          echo "GHCENV=$ghcenv" >> "$GITHUB_ENV"
+      - name: Reproduce on upstream
+        run: |
+          git restore --source=bfb2289e6a8bdb26488c5a7975bff13fbeda85c9 -- sdk/src/Temporal/Duration.hs
+          if "$GHCENV/bin/runghc" -XBangPatterns -XBlockArguments -XDataKinds -XDerivingStrategies -XFlexibleContexts -XFlexibleInstances -XGADTs -XGeneralizedNewtypeDeriving -XInstanceSigs -XLambdaCase -XMultiParamTypeClasses -XNamedFieldPuns -XNumericUnderscores -XRankNTypes -XOverloadedRecordDot -XOverloadedStrings -XRecordWildCards -XScopedTypeVariables -XStandaloneDeriving -XTypeApplications -XTypeFamilies -XTypeOperators -XUndecidableInstances -XViewPatterns -isdk/src -isdk/test /tmp/Spec.hs --match "JSON parsing edge cases" > /tmp/before.log 2>&1; then exit 1; fi
+          tail -60 /tmp/before.log
+          grep -F -- 'rejects non-digits after the ninth fractional digit' /tmp/before.log
+          git restore --source=HEAD -- sdk/src/Temporal/Duration.hs
+      - name: Test the fix
+        run: |
+          "$GHCENV/bin/runghc" -XBangPatterns -XBlockArguments -XDataKinds -XDerivingStrategies -XFlexibleContexts -XFlexibleInstances -XGADTs -XGeneralizedNewtypeDeriving -XInstanceSigs -XLambdaCase -XMultiParamTypeClasses -XNamedFieldPuns -XNumericUnderscores -XRankNTypes -XOverloadedRecordDot -XOverloadedStrings -XRecordWildCards -XScopedTypeVariables -XStandaloneDeriving -XTypeApplications -XTypeFamilies -XTypeOperators -XUndecidableInstances -XViewPatterns -isdk/src -isdk/test /tmp/Spec.hs --match "JSON parsing edge cases"
+      - name: Run project tests
+        run: |
+          "$GHCENV/bin/runghc" -XBangPatterns -XBlockArguments -XDataKinds -XDerivingStrategies -XFlexibleContexts -XFlexibleInstances -XGADTs -XGeneralizedNewtypeDeriving -XInstanceSigs -XLambdaCase -XMultiParamTypeClasses -XNamedFieldPuns -XNumericUnderscores -XRankNTypes -XOverloadedRecordDot -XOverloadedStrings -XRecordWildCards -XScopedTypeVariables -XStandaloneDeriving -XTypeApplications -XTypeFamilies -XTypeOperators -XUndecidableInstances -XViewPatterns -isdk/src -isdk/test /tmp/Spec.hs
+
