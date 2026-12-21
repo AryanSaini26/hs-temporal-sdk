@@ -1,0 +1,39 @@
+name: Check borrow-systemtime-second
+on:
+  push:
+    branches: [check/borrow-systemtime-second]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@96951a368ba55167b55f1c916f7d416bac6505fe
+        with:
+          nix_path: nixpkgs=channel:nixos-25.11
+      - name: Compile and run DurationSpec
+        run: |
+          cat > /tmp/ghc.nix <<'NIX'
+          let pkgs = import <nixpkgs> {}; in
+          pkgs.haskellPackages.ghcWithPackages (p: with p; [ aeson proto-lens proto-lens-protobuf-types lens-family hedgehog hspec hspec-hedgehog ])
+          NIX
+          ghcenv=$(nix-build /tmp/ghc.nix --no-out-link)
+          echo 'import Test.Hspec' > /tmp/Spec.hs
+          echo 'import qualified DurationSpec' >> /tmp/Spec.hs
+          echo 'main = hspec DurationSpec.spec' >> /tmp/Spec.hs
+          run_spec() {
+            "$ghcenv/bin/runghc" -XBangPatterns -XBlockArguments -XDataKinds -XDerivingStrategies -XFlexibleContexts -XFlexibleInstances -XGADTs -XGeneralizedNewtypeDeriving -XInstanceSigs -XLambdaCase -XMultiParamTypeClasses -XNamedFieldPuns -XNumericUnderscores -XRankNTypes -XOverloadedRecordDot -XOverloadedStrings -XRecordWildCards -XScopedTypeVariables -XStandaloneDeriving -XTypeApplications -XTypeFamilies -XTypeOperators -XUndecidableInstances -XViewPatterns -isdk/src -isdk/test /tmp/Spec.hs "$@"
+          }
+          git restore --source=bfb2289e6a8bdb26488c5a7975bff13fbeda85c9 -- sdk/src/Temporal/Duration.hs
+          if run_spec --match 'borrows a second' > /tmp/before 2>&1; then exit 1; fi
+          cat /tmp/before
+          grep '1 failure' /tmp/before
+          git restore --source=HEAD -- sdk/src/Temporal/Duration.hs
+          run_spec
+      - name: Try the repository SDK and bridge checks
+        run: nix build '.#hs-temporal-suite-ghc910' '.#temporal-bridge' --print-build-logs --no-write-lock-file
