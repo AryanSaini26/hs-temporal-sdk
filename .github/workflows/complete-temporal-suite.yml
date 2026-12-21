@@ -1,0 +1,25 @@
+name: Check complete-temporal-suite
+on:
+  push:
+    branches: [check/complete-temporal-suite]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@96951a368ba55167b55f1c916f7d416bac6505fe
+        with:
+          nix_path: nixpkgs=channel:nixos-25.11
+      - name: Build the full SDK test suite and the Rust bridge
+        run: |
+          set -o pipefail
+          df -h .
+          nix build '.#hs-temporal-suite-ghc910' '.#temporal-bridge' --print-build-logs --no-write-lock-file 2>&1 | tee /tmp/build.log | grep --line-buffered -E '(temporal-sdk>|temporal-sdk-core>|error:|tests passed|examples,|Running [0-9]+ test suites|test suite|temporal-api-protos> Running phase:)' || { tail -80 /tmp/build.log; exit 1; }
+          test -e result
+          df -h .
